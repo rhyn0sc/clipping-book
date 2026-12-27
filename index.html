@@ -294,6 +294,10 @@ details.steps code{background:var(--surface);border:1px solid var(--line);border
       <div style="padding:12px 14px 0"><b>By service</b></div>
       <div class="table-scroll"><table class="svc-break" id="svc-table"></table></div>
     </div>
+    <div class="card table-card" style="margin-bottom:16px">
+      <div style="padding:12px 14px 0"><b>By payment platform</b></div>
+      <div class="table-scroll"><table id="pay-table"></table></div>
+    </div>
     <div class="title-row" style="margin-top:20px"><h3>Expenses</h3><button class="btn small" id="add-expense">+ Expense</button></div>
     <div class="card table-card" style="margin-bottom:18px"><div class="table-scroll"><table id="exp-table"></table></div></div>
     <div class="title-row" style="margin-top:20px"><h3>Completed visits</h3><span class="muted small" id="hist-count"></span></div>
@@ -568,6 +572,23 @@ details.steps code{background:var(--surface);border:1px solid var(--line);border
       <div class="spacer"></div>
       <button type="button" class="btn" data-close>Cancel</button>
       <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-finish">
+  <form method="dialog" id="fin-form" novalidate>
+    <div class="dlg-head"><h3>Finish job</h3><button type="button" class="btn ghost small" data-close aria-label="Close">✕</button></div>
+    <div class="dlg-body">
+      <div><label class="f" for="fin-miles">Total miles driven</label><div class="suffix"><input class="in" id="fin-miles" type="number" min="0" step="0.1" inputmode="decimal"><span>miles</span></div></div>
+      <div><label class="f">Paid through</label>
+        <div id="fin-pay"><label class="check"><input type="checkbox" value="Venmo"> Venmo</label><label class="check"><input type="checkbox" value="Cashapp"> Cashapp</label><label class="check"><input type="checkbox" value="Zelle"> Zelle</label><label class="check"><input type="checkbox" value="Paypal"> Paypal</label></div>
+      </div>
+    </div>
+    <div class="dlg-foot">
+      <div class="spacer"></div>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Mark done</button>
     </div>
   </form>
 </dialog>
@@ -1144,7 +1165,26 @@ $('#up-list').addEventListener('click', e => {
   if (b.dataset.act === 'ics') downloadICS(a);
   if (b.dataset.act === 'copy-addr') copyText(a.address, 'Address copied');
   if (b.dataset.act === 'form') { const c = clientById(a.clientId); if (c) openSendForm(c); }
-  if (b.dataset.act === 'done') { a.status = 'done'; a.completedAt = todayISO(); save(); render(); toast(`Marked done: ${money(a.total)} added to history`); }
+  if (b.dataset.act === 'done') openFinish(a);
+});
+
+/* ---------- FINISH JOB ---------- */
+const PAY_METHODS = ['Venmo','Cashapp','Zelle','Paypal'];
+let finishing = null;
+function openFinish(a){
+  finishing = a;
+  $('#fin-miles').value = a.milesDriven ?? '';
+  $$('#fin-pay input').forEach(i => { i.checked = (a.paidVia || []).includes(i.value); });
+  $('#dlg-finish').showModal();
+}
+$('#fin-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const a = finishing; if (!a) return;
+  a.status = 'done'; a.completedAt = todayISO();
+  a.milesDriven = optNum($('#fin-miles').value);
+  a.paidVia = $$('#fin-pay input:checked').map(i => i.value);
+  save(); $('#dlg-finish').close(); finishing = null; render();
+  toast(`Marked done: ${money(a.total)} added to history`);
 });
 
 /* ---------- BOOKING DIALOG ---------- */
@@ -1292,9 +1332,10 @@ function renderHistory(){
   const travel = done.reduce((s,a) => s + (a.travel || 0), 0);
   const expTotal = exps.reduce((s,x) => s + num(x.amount), 0);
   const horses = done.reduce((s,a) => s + a.horses.length, 0);
+  const miles = done.reduce((s,a) => s + num(a.milesDriven), 0);
   $('#hist-stats').innerHTML = [
     ['Revenue', money(revenue)], ['Expenses', money(expTotal)], ['Profit', money(revenue - expTotal)],
-    ['Horses clipped', String(horses)], ['Travel fees', money(travel)], ['Avg per horse', money(horses ? revenue / horses : 0)]
+    ['Horses clipped', String(horses)], ['Travel fees', money(travel)], ['Avg per horse', money(horses ? revenue / horses : 0)], ['Miles driven', fmtN(miles)]
   ].map(([k,v]) => `<div class="card stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
 
   const counts = Object.fromEntries(SERVICES.map(([k]) => [k, 0]));
@@ -1304,17 +1345,25 @@ function renderHistory(){
   const rows = SERVICES.map(([k,l]) => [l, counts[k]]).concat([['Extras only', extrasOnly]]);
   $('#svc-table').innerHTML = `<tbody>${rows.map(([l,n]) => `<tr><td>${l}</td><td style="width:50%"><div class="bar"><i style="width:${n / max * 100}%"></i></div></td><td class="num">${n}</td></tr>`).join('')}</tbody>`;
 
+  const payRows = PAY_METHODS.map(m => { const j = done.filter(a => (a.paidVia || []).includes(m)); return [m, j.length, j.reduce((t,a) => t + a.total, 0)]; });
+  const noPay = done.filter(a => !(a.paidVia || []).length);
+  payRows.push(['Not recorded', noPay.length, noPay.reduce((t,a) => t + a.total, 0)]);
+  $('#pay-table').innerHTML = `<thead><tr><th>Platform</th><th class="num">Jobs</th><th class="num">Total</th></tr></thead><tbody>${payRows.map(([l,n,t]) => `<tr><td>${l}</td><td class="num">${n}</td><td class="num">${money(t)}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td colspan="3" class="small faint">A job paid through more than one platform counts under each, so totals can add up to more than revenue.</td></tr></tfoot>`;
+
   $('#exp-table').innerHTML = exps.length
     ? `<thead><tr><th>Date</th><th>What for</th><th class="num">Amount</th></tr></thead><tbody>${exps.map(x => `<tr data-exp="${x.id}" style="cursor:pointer"><td>${x.date ? esc(fmtDate(x.date, {month:'short', day:'numeric'})) : '<span class="faint">—</span>'}</td><td>${esc(x.desc)}</td><td class="num">${money(x.amount)}</td></tr>`).join('')}</tbody>`
     : `<tbody><tr><td class="muted">No expenses for ${y}.</td></tr></tbody>`;
 
   const sorted = done.slice().sort((a,b) => (b.completedAt || b.date || '').localeCompare(a.completedAt || a.date || '') || (b.seq ?? 0) - (a.seq ?? 0));
   $('#hist-count').textContent = `${done.length} visits`;
-  $('#hist-table').innerHTML = done.length ? `<thead><tr><th>Date</th><th>Horse</th><th>Service</th><th class="num">Travel</th><th class="num">Total</th></tr></thead><tbody>${
+  $('#hist-table').innerHTML = done.length ? `<thead><tr><th>Date</th><th>Horse</th><th>Service</th><th class="num">Miles</th><th>Paid</th><th class="num">Travel</th><th class="num">Total</th></tr></thead><tbody>${
     sorted.map(a => `<tr ${a.imported ? '' : `data-appt="${a.id}" style="cursor:pointer"`}>
       <td>${a.imported ? '<span class="faint small">2026 sheet</span>' : esc(fmtDate(a.date, {month:'short', day:'numeric'}))}</td>
       <td>${a.horses.map(h => esc(h.name)).join(', ')}${a.clientName ? `<div class="small faint">${esc(a.clientName)}</div>` : ''}</td>
       <td class="small">${a.horses.map(h => h.services.map(s => SVC_LABEL[s]).join(' + ') + (h.extra ? `${h.services.length ? ' + ' : ''}extra ${money(h.extra)}` : '')).join('<br>')}</td>
+      <td class="num">${a.milesDriven != null ? fmtN(a.milesDriven) : '<span class="faint">—</span>'}</td>
+      <td class="small">${(a.paidVia || []).length ? esc(a.paidVia.join(', ')) : '<span class="faint">—</span>'}</td>
       <td class="num">${a.travel ? money(a.travel) : '<span class="faint">—</span>'}</td>
       <td class="num"><b>${money(a.total)}</b></td></tr>`).join('')
   }</tbody>` : `<tbody><tr><td class="muted">No completed visits for ${y}.</td></tr></tbody>`;
