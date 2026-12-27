@@ -1347,7 +1347,7 @@ function renderHistory(){
 
   const payRows = PAY_METHODS.map(m => { const j = done.filter(a => (a.paidVia || []).includes(m)); return [m, j.length, j.reduce((t,a) => t + a.total, 0)]; });
   const noPay = done.filter(a => !(a.paidVia || []).length);
-  payRows.push(['Not recorded', noPay.length, noPay.reduce((t,a) => t + a.total, 0)]);
+  payRows.push(['Cash/Check', noPay.length, noPay.reduce((t,a) => t + a.total, 0)]);
   $('#pay-table').innerHTML = `<thead><tr><th>Platform</th><th class="num">Jobs</th><th class="num">Total</th></tr></thead><tbody>${payRows.map(([l,n,t]) => `<tr><td>${l}</td><td class="num">${n}</td><td class="num">${money(t)}</td></tr>`).join('')}</tbody>
     <tfoot><tr><td colspan="3" class="small faint">A job paid through more than one platform counts under each, so totals can add up to more than revenue.</td></tr></tfoot>`;
 
