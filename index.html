@@ -290,6 +290,8 @@ details.steps code{background:var(--surface);border:1px solid var(--line);border
       <select class="in" id="hist-year" style="width:auto;min-height:38px;padding:6px 10px"></select>
     </div>
     <div class="stats" id="hist-stats"></div>
+    <div class="title-row" style="margin-top:20px"><h3>Monthly profit</h3><span class="muted small">Revenue minus expenses</span></div>
+    <div class="card table-card" style="margin-bottom:16px"><div class="table-scroll"><table id="month-table"></table></div></div>
     <div class="card table-card" style="margin-bottom:16px">
       <div style="padding:12px 14px 0"><b>By service</b></div>
       <div class="table-scroll"><table class="svc-break" id="svc-table"></table></div>
@@ -1337,6 +1339,16 @@ function renderHistory(){
     ['Revenue', money(revenue)], ['Expenses', money(expTotal)], ['Profit', money(revenue - expTotal)],
     ['Horses clipped', String(horses)], ['Travel fees', money(travel)], ['Avg per horse', money(horses ? revenue / horses : 0)], ['Miles driven', fmtN(miles)]
   ].map(([k,v]) => `<div class="card stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+
+  // Months use the same date as the year filter, so they always add up to the year's profit.
+  const months = {};
+  const month = iso => months[(iso || '').slice(0,7)] ||= {rev:0, exp:0};
+  done.forEach(a => { month(a.imported ? a.date : a.completedAt || a.date || todayISO()).rev += a.total; });
+  exps.forEach(x => { month(x.date).exp += num(x.amount); });
+  const monthRows = Object.entries(months).sort((a,b) => b[0].localeCompare(a[0]));
+  $('#month-table').innerHTML = monthRows.length
+    ? `<thead><tr><th>Month</th><th class="num">Revenue</th><th class="num">Expenses</th><th class="num">Profit</th></tr></thead><tbody>${monthRows.map(([m,t]) => `<tr><td>${m ? esc(fmtDate(m + '-01', {month:'long'})) : '<span class="faint">No date</span>'}</td><td class="num">${money(t.rev)}</td><td class="num">${money(t.exp)}</td><td class="num"><b>${money(t.rev - t.exp)}</b></td></tr>`).join('')}</tbody>`
+    : `<tbody><tr><td class="muted">Nothing recorded for ${y}.</td></tr></tbody>`;
 
   const counts = Object.fromEntries(SERVICES.map(([k]) => [k, 0]));
   let extrasOnly = 0;
